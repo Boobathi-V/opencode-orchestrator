@@ -320,8 +320,16 @@ fi
 
 JOB_END=$(date +%s)
 JOB_START_VAL="${JOB_START_TIME:-$JOB_END}"
-JOB_DURATION_SECS=$(( JOB_END - JOB_START_VAL ))
-if [ $JOB_DURATION_SECS -ge 60 ]; then
+if [[ "$JOB_START_VAL" =~ ^[0-9]+$ ]]; then
+  JOB_DURATION_SECS=$(( JOB_END - JOB_START_VAL ))
+else
+  JOB_START_EPOCH=$(date -d "$JOB_START_VAL" +%s 2>/dev/null || echo "$JOB_END")
+  JOB_DURATION_SECS=$(( JOB_END - JOB_START_EPOCH ))
+fi
+if [ "$JOB_DURATION_SECS" -lt 0 ] 2>/dev/null; then
+  JOB_DURATION_SECS=0
+fi
+if [ "$JOB_DURATION_SECS" -ge 60 ]; then
   DURATION_STR="$(( JOB_DURATION_SECS / 60 ))m $(( JOB_DURATION_SECS % 60 ))s"
 else
   DURATION_STR="${JOB_DURATION_SECS}s"
