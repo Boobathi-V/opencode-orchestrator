@@ -57,7 +57,7 @@ export default {
         }
         return handleNotify(env, parsed);
       }
-    } catch (e) {}
+    } catch (e) { }
 
     const validSignature = await verifySlackSignature(request, rawBody, env.SLACK_SIGNING_SECRET);
     if (!validSignature) {
@@ -132,7 +132,7 @@ export default {
     // Parse optional [tag] prefix off task
     const tagMatch = task.match(/^\[([a-zA-Z0-9_-]+)\]/);
     const taskWithoutTag = tagMatch ? task.replace(/^\[[a-zA-Z0-9_-]+\]\s*/, "") : task;
-    
+
     // Check if user forgot the mandatory colon after create
     if (taskWithoutTag.trim().toLowerCase().startsWith("create ")) {
       return jsonResponse({
@@ -167,7 +167,7 @@ export default {
     if (isCreateCommand && env.DB) {
       try {
         const cleanPrompt = taskWithoutTag.replace(/^create:/i, "").trim();
-        
+
         // Extract title inside quotes if present
         let slugSource = cleanPrompt;
         const qMatch = cleanPrompt.match(/["']([^"']+)["']/);
@@ -201,10 +201,10 @@ export default {
           return jsonResponse({
             response_type: "ephemeral",
             text: `❌ *Duplicate Application / Tag Conflict:* The tag or repository \`[${existing.tag}]\` (\`${existing.repo_path}\`) already exists!\n\n` +
-                  `To prevent overwriting existing applications, task dispatch was safely aborted.\n\n` +
-                  `*How to proceed:*\n` +
-                  `1. Specify a unique custom tag: \`/agent [${rawSlug}-v2] create: ...\`\n` +
-                  `2. Or adjust the application title in quotes and try again.`,
+              `To prevent overwriting existing applications, task dispatch was safely aborted.\n\n` +
+              `*How to proceed:*\n` +
+              `1. Specify a unique custom tag: \`/agent [${rawSlug}-v2] create: ...\`\n` +
+              `2. Or adjust the application title in quotes and try again.`,
           });
         }
 
@@ -270,7 +270,7 @@ export default {
         started_at: new Date().toISOString(),
       };
       ctx.waitUntil(
-        env.agent_state.put(`lock:${effectiveTag}`, JSON.stringify(lockRecord), { expirationTtl: 21000 }).catch(() => {})
+        env.agent_state.put(`lock:${effectiveTag}`, JSON.stringify(lockRecord), { expirationTtl: 21000 }).catch(() => { })
       );
 
       // Seed running:<effectiveTag> KV state immediately
@@ -295,7 +295,7 @@ export default {
               push: null,
             },
           })
-        ).catch(() => {})
+        ).catch(() => { })
       );
     }
 
@@ -307,8 +307,8 @@ export default {
       ).catch(async (err) => {
         if (env.agent_state) {
           await Promise.all([
-            env.agent_state.delete(`lock:${effectiveTag}`).catch(() => {}),
-            env.agent_state.delete(`running:${effectiveTag}`).catch(() => {}),
+            env.agent_state.delete(`lock:${effectiveTag}`).catch(() => { }),
+            env.agent_state.delete(`running:${effectiveTag}`).catch(() => { }),
             env.agent_state.put(`last:${effectiveTag}`, JSON.stringify({
               tag: effectiveTag,
               platform,
@@ -318,7 +318,7 @@ export default {
               outcome: `❌ Dispatch failed: ${err.message}`,
               duration: "0s",
               finished_at: new Date().toISOString(),
-            })).catch(() => {}),
+            })).catch(() => { }),
           ]);
         }
         if (responseUrl) {
@@ -491,8 +491,8 @@ function isStaleRunningEntry(entry) {
 async function reapStaleEntry(env, tag, entry) {
   if (env.agent_state) {
     await Promise.all([
-      env.agent_state.delete(`running:${tag}`).catch(() => {}),
-      env.agent_state.delete(`lock:${tag}`).catch(() => {}),
+      env.agent_state.delete(`running:${tag}`).catch(() => { }),
+      env.agent_state.delete(`lock:${tag}`).catch(() => { }),
     ]);
   }
   return {
@@ -515,87 +515,87 @@ async function handleStatus(env, text, ctx) {
       });
     }
 
-  const tagMatch = text.match(/^\[([a-zA-Z0-9_-]+)\]/);
-  const tag = tagMatch ? tagMatch[1] : (text.toLowerCase() === "old" ? "old" : null);
+    const tagMatch = text.match(/^\[([a-zA-Z0-9_-]+)\]/);
+    const tag = tagMatch ? tagMatch[1] : (text.toLowerCase() === "old" ? "old" : null);
 
-  if (tag === "old") {
-    const lastList = await env.agent_state.list({ prefix: "last:" });
-    if (!lastList.keys || lastList.keys.length === 0) {
+    if (tag === "old") {
+      const lastList = await env.agent_state.list({ prefix: "last:" });
+      if (!lastList.keys || lastList.keys.length === 0) {
+        return jsonResponse({
+          response_type: "ephemeral",
+          text: "No past completed pipeline runs found.",
+        });
+      }
+      const lastRecords = (
+        await Promise.all(lastList.keys.map((k) => env.agent_state.get(k.name, { type: "json" })))
+      ).filter(Boolean);
+      lastRecords.sort((a, b) => {
+        const timeA = new Date(a.finished_at || a.completed_at || 0).getTime();
+        const timeB = new Date(b.finished_at || b.completed_at || 0).getTime();
+        return timeB - timeA;
+      });
+      return jsonResponse(buildCompletedStatusPayload(lastRecords[0], env));
+    }
+
+    if (tag) {
+      const runningData = await env.agent_state.get(`running:${tag}`, { type: "json" });
+      if (runningData) {
+        if (isStaleRunningEntry(runningData)) {
+          const reaped = await reapStaleEntry(env, tag, runningData);
+          return jsonResponse(buildCompletedStatusPayload(reaped, env));
+        }
+        return jsonResponse(buildStatusPayload([runningData], env));
+      }
+
+      const lastData = await env.agent_state.get(`last:${tag}`, { type: "json" });
+      if (lastData) {
+        return jsonResponse(buildCompletedStatusPayload(lastData, env));
+      }
+
       return jsonResponse({
         response_type: "ephemeral",
-        text: "No past completed pipeline runs found.",
+        text: `No active or recent pipeline run found for tag \`[${tag}]\`. Use \`/check\` to list all running tasks.`,
       });
     }
-    const lastRecords = (
-      await Promise.all(lastList.keys.map((k) => env.agent_state.get(k.name, { type: "json" })))
+
+    const list = await env.agent_state.list({ prefix: "running:" });
+    const keys = list.keys || [];
+
+    if (keys.length === 0) {
+      return jsonResponse({
+        response_type: "ephemeral",
+        text: "No OpenCode pipeline runs are currently in progress.",
+      });
+    }
+
+    const records = (
+      await Promise.all(keys.map((k) => env.agent_state.get(k.name, { type: "json" })))
     ).filter(Boolean);
-    lastRecords.sort((a, b) => {
-      const timeA = new Date(a.finished_at || a.completed_at || 0).getTime();
-      const timeB = new Date(b.finished_at || b.completed_at || 0).getTime();
-      return timeB - timeA;
-    });
-    return jsonResponse(buildCompletedStatusPayload(lastRecords[0], env));
-  }
 
-  if (tag) {
-    const runningData = await env.agent_state.get(`running:${tag}`, { type: "json" });
-    if (runningData) {
-      if (isStaleRunningEntry(runningData)) {
-        const reaped = await reapStaleEntry(env, tag, runningData);
-        return jsonResponse(buildCompletedStatusPayload(reaped, env));
+    if (records.length === 0) {
+      return jsonResponse({
+        response_type: "ephemeral",
+        text: "No OpenCode pipeline runs are currently in progress.",
+      });
+    }
+
+    const activeRecords = [];
+    for (const rec of records) {
+      if (isStaleRunningEntry(rec)) {
+        ctx.waitUntil(reapStaleEntry(env, rec.tag || "unknown", rec));
+      } else {
+        activeRecords.push(rec);
       }
-      return jsonResponse(buildStatusPayload([runningData], env));
     }
 
-    const lastData = await env.agent_state.get(`last:${tag}`, { type: "json" });
-    if (lastData) {
-      return jsonResponse(buildCompletedStatusPayload(lastData, env));
+    if (activeRecords.length === 0) {
+      return jsonResponse({
+        response_type: "ephemeral",
+        text: "No active pipeline runs in progress (cleaned up stale records). Use `/check old` to see last completion status.",
+      });
     }
 
-    return jsonResponse({
-      response_type: "ephemeral",
-      text: `No active or recent pipeline run found for tag \`[${tag}]\`. Use \`/check\` to list all running tasks.`,
-    });
-  }
-
-  const list = await env.agent_state.list({ prefix: "running:" });
-  const keys = list.keys || [];
-
-  if (keys.length === 0) {
-    return jsonResponse({
-      response_type: "ephemeral",
-      text: "No OpenCode pipeline runs are currently in progress.",
-    });
-  }
-
-  const records = (
-    await Promise.all(keys.map((k) => env.agent_state.get(k.name, { type: "json" })))
-  ).filter(Boolean);
-
-  if (records.length === 0) {
-    return jsonResponse({
-      response_type: "ephemeral",
-      text: "No OpenCode pipeline runs are currently in progress.",
-    });
-  }
-
-  const activeRecords = [];
-  for (const rec of records) {
-    if (isStaleRunningEntry(rec)) {
-      ctx.waitUntil(reapStaleEntry(env, rec.tag || "unknown", rec));
-    } else {
-      activeRecords.push(rec);
-    }
-  }
-
-  if (activeRecords.length === 0) {
-    return jsonResponse({
-      response_type: "ephemeral",
-      text: "No active pipeline runs in progress (cleaned up stale records). Use `/check old` to see last completion status.",
-    });
-  }
-
-  return jsonResponse(buildStatusPayload(activeRecords, env));
+    return jsonResponse(buildStatusPayload(activeRecords, env));
   } catch (err) {
     return jsonResponse({
       response_type: "ephemeral",
@@ -710,8 +710,8 @@ async function handleUnlock(env, text, user) {
     });
   } else if (tag && !isAll) {
     await Promise.all([
-      env.agent_state.delete(`lock:${tag}`).catch(() => {}),
-      env.agent_state.delete(`running:${tag}`).catch(() => {}),
+      env.agent_state.delete(`lock:${tag}`).catch(() => { }),
+      env.agent_state.delete(`running:${tag}`).catch(() => { }),
     ]);
 
     return jsonResponse({
@@ -730,8 +730,8 @@ async function handleUnlock(env, text, user) {
     runningKeys.forEach((k) => clearedTags.add(k.name.replace(/^running:/, "")));
 
     const deletePromises = [];
-    lockKeys.forEach((k) => deletePromises.push(env.agent_state.delete(k.name).catch(() => {})));
-    runningKeys.forEach((k) => deletePromises.push(env.agent_state.delete(k.name).catch(() => {})));
+    lockKeys.forEach((k) => deletePromises.push(env.agent_state.delete(k.name).catch(() => { })));
+    runningKeys.forEach((k) => deletePromises.push(env.agent_state.delete(k.name).catch(() => { })));
 
     await Promise.all(deletePromises);
 
@@ -831,10 +831,10 @@ function handleHelp(taskText) {
           text: {
             type: "mrkdwn",
             text: "*⏱️ Execution & Timeout Limits:*\n" +
-                  "• *Pipeline Job Timeouts & Quotas:* GitHub Actions (`/agent`, `/agent-gh2`): `5 hours 45 minutes` (`345m` limit, 2,000 mins/mo quota) \| GitLab CI (`/agent-gl`): `45 minutes` (400 mins/mo shared runner quota)\n" +
-                  "• *Slack Acknowledgment Deadline:* `< 3 seconds` (Immediate Block Kit ACK payload)\n" +
-                  "• *Task Prompt Length Limit:* `2,000 characters` max per task\n" +
-                  "• *Slack Response URL Expiration:* `30 minutes` (Auto-falls back to Worker `/notify` relay on HTTP 404)",
+              "• *Pipeline Job Timeouts & Quotas:* GitHub Actions (`/agent`, `/agent-gh2`): `5 hours 45 minutes` (`345m` limit, 2,000 mins/mo quota) \| GitLab CI (`/agent-gl`): `45 minutes` (400 mins/mo shared runner quota)\n" +
+              "• *Slack Acknowledgment Deadline:* `< 3 seconds` (Immediate Block Kit ACK payload)\n" +
+              "• *Task Prompt Length Limit:* `2,000 characters` max per task\n" +
+              "• *Slack Response URL Expiration:* `30 minutes` (Auto-falls back to Worker `/notify` relay on HTTP 404)",
           },
         },
         { type: "divider" },
@@ -843,8 +843,8 @@ function handleHelp(taskText) {
           text: {
             type: "mrkdwn",
             text: "*🏗️ Architecture & Hosting Standards (Option B Strict Separation):*\n" +
-                  "• *Vercel Frontend UI:* `https://app-{slug}.vercel.app` (React/TypeScript/Vite/TailwindCSS). Connected via `VITE_API_URL` env var.\n" +
-                  "• *Cloudflare Worker Backend API:* `https://app-{slug}-api.{subdomain}.workers.dev` (Serverless Hono API). `GET /` returns JSON status (`{\"app\": \"...\", \"status\": \"online\"}`). *No* static HTML or frontend assets bundled in worker.",
+              "• *Vercel Frontend UI:* `https://app-{slug}.vercel.app` (React/TypeScript/Vite/TailwindCSS). Connected via `VITE_API_URL` env var.\n" +
+              "• *Cloudflare Worker Backend API:* `https://app-{slug}-api.{subdomain}.workers.dev` (Serverless Hono API). `GET /` returns JSON status (`{\"app\": \"...\", \"status\": \"online\"}`). *No* static HTML or frontend assets bundled in worker.",
           },
         },
         { type: "divider" },
@@ -853,10 +853,10 @@ function handleHelp(taskText) {
           text: {
             type: "mrkdwn",
             text: "*🗄️ Cloudflare D1 SQL & Storage Engine:*\n" +
-                  "• *Shared D1 Database:* `opencode-db`\n" +
-                  "• *Table Naming Syntax:* Underscore-separated `{app_slug}__{table_name}`\n" +
-                  "• *Isolated Tables:* `agent_run_history` (task history), `agent_redeploy_history` (redeploy history), `target_tags` (tag registry)\n" +
-                  "• *Concurrency State:* Workers KV (`lock:<tag>`, `running:<tag>`, `last:<tag>`)",
+              "• *Shared D1 Database:* `opencode-db`\n" +
+              "• *Table Naming Syntax:* Underscore-separated `{app_slug}__{table_name}`\n" +
+              "• *Isolated Tables:* `agent_run_history` (task history), `agent_redeploy_history` (redeploy history), `target_tags` (tag registry)\n" +
+              "• *Concurrency State:* Workers KV (`lock:<tag>`, `running:<tag>`, `last:<tag>`)",
           },
         },
         { type: "divider" },
@@ -865,10 +865,10 @@ function handleHelp(taskText) {
           text: {
             type: "mrkdwn",
             text: "*🛡️ Sandboxing & Safety Rules (`opencode.json`):*\n" +
-                  "• *Command Filtering:* Destructive shell commands (`rm -rf`, `sudo`) & secret dumps (`env`, `printenv`, `set`, `/proc/*/environ`) are auto-denied.\n" +
-                  "• *Favicon Mandatory Rule:* Every app MUST include `/frontend/public/favicon.svg` linked in `index.html`.\n" +
-                  "• *Static Asset Rule:* Download and save image assets directly inside `/frontend/public/` for automatic Vercel Edge CDN deployment.\n" +
-                  "• *Subagents Efficiency Rule:* OpenCode is explicitly permitted to spawn parallel subagents when beneficial.",
+              "• *Command Filtering:* Destructive shell commands (`rm -rf`, `sudo`) & secret dumps (`env`, `printenv`, `set`, `/proc/*/environ`) are auto-denied.\n" +
+              "• *Favicon Mandatory Rule:* Every app MUST include `/frontend/public/favicon.svg` linked in `index.html`.\n" +
+              "• *Static Asset Rule:* Download and save image assets directly inside `/frontend/public/` for automatic Vercel Edge CDN deployment.\n" +
+              "• *Subagents Efficiency Rule:* OpenCode is explicitly permitted to spawn parallel subagents when beneficial.",
           },
         },
         { type: "divider" },
@@ -1115,7 +1115,7 @@ async function handleDelete(env, taskText, user, ctx) {
   let dbTag = null;
   try {
     dbTag = await env.DB.prepare("SELECT * FROM target_tags WHERE LOWER(tag) = LOWER(?)").bind(tag).first();
-  } catch (err) {}
+  } catch (err) { }
 
   if (!dbTag) {
     return jsonResponse({
@@ -1202,7 +1202,7 @@ async function handleDelete(env, taskText, user, ctx) {
       try {
         await env.DB.prepare("DELETE FROM target_tags WHERE tag = ?").bind(tag).run();
         const appPrefix = cleanSlug.replace(/-/g, "_") + "__%";
-        
+
         if (env.SPAWN_CF_D1_ID && env.SPAWN_CF_API_TOKEN && cfAccId) {
           const qRes = await fetch(`https://api.cloudflare.com/client/v4/accounts/${cfAccId}/d1/database/${env.SPAWN_CF_D1_ID}/query`, {
             method: "POST",
@@ -1223,7 +1223,7 @@ async function handleDelete(env, taskText, user, ctx) {
           const tablesRes = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE ?").bind(appPrefix).all();
           if (tablesRes && tablesRes.results) {
             for (const tbl of tablesRes.results) {
-              await env.DB.prepare(`DROP TABLE IF EXISTS "${tbl.name}"`).run().catch(() => {});
+              await env.DB.prepare(`DROP TABLE IF EXISTS "${tbl.name}"`).run().catch(() => { });
             }
           }
         }
@@ -1243,12 +1243,12 @@ async function handleDelete(env, taskText, user, ctx) {
             vercel_status: vercelStatus,
             worker_status: workerStatus,
           })
-        ).catch(() => {});
+        ).catch(() => { });
 
         await Promise.all([
-          env.agent_state.delete(`lock:${tag}`).catch(() => {}),
-          env.agent_state.delete(`running:${tag}`).catch(() => {}),
-          env.agent_state.delete(`last:${tag}`).catch(() => {}),
+          env.agent_state.delete(`lock:${tag}`).catch(() => { }),
+          env.agent_state.delete(`running:${tag}`).catch(() => { }),
+          env.agent_state.delete(`last:${tag}`).catch(() => { }),
         ]);
       }
     })()
@@ -1413,11 +1413,11 @@ async function handleHistory(env, taskText) {
     return jsonResponse({
       response_type: "ephemeral",
       text: "⚠️ *Invalid `/history` Syntax!*\n\n" +
-            "*Correct usage examples:*\n" +
-            "• `/history` — Show last 3 tasks (default)\n" +
-            "• `/history 5` — Show last 5 tasks\n" +
-            "• `/history [bookmark-manager-web]` — Show last 3 tasks for a specific tag\n" +
-            "• `/history 2 [bookmark-manager-web]` — Show last N tasks for a specific tag",
+        "*Correct usage examples:*\n" +
+        "• `/history` — Show last 3 tasks (default)\n" +
+        "• `/history 5` — Show last 5 tasks\n" +
+        "• `/history [bookmark-manager-web]` — Show last 3 tasks for a specific tag\n" +
+        "• `/history 2 [bookmark-manager-web]` — Show last N tasks for a specific tag",
     });
   }
 
@@ -1563,8 +1563,8 @@ async function handleNotify(env, payload) {
     if (env.agent_state) {
       try {
         await Promise.all([
-          env.agent_state.delete(`lock:${tag}`).catch(() => {}),
-          env.agent_state.delete(`running:${tag}`).catch(() => {}),
+          env.agent_state.delete(`lock:${tag}`).catch(() => { }),
+          env.agent_state.delete(`running:${tag}`).catch(() => { }),
           env.agent_state.put(
             `last:${tag}`,
             JSON.stringify({
@@ -1578,7 +1578,7 @@ async function handleNotify(env, payload) {
               finished_at: new Date().toISOString(),
               pipeline_url: payload.pipeline_url || ""
             })
-          ).catch(() => {})
+          ).catch(() => { })
         ]);
       } catch (kvErr) {
         console.error("KV Lock Cleanup Error:", kvErr);
@@ -1727,17 +1727,17 @@ async function handleRedeploy(env, taskText, user, ctx, params) {
     return jsonResponse({
       response_type: "ephemeral",
       text: "⚠️ *Tag missing or invalid syntax!*\n\n" +
-            "*Correct usage examples:*\n" +
-            "• `/redeploy [bookmark-manager-web]` — Trigger zero-agent instant redeployment for target tag\n" +
-            "• `/redeploy old` — Show status of the most recent redeployment\n" +
-            "• `/redeploy list 5` — Show isolated history list of recent N redeployments",
+        "*Correct usage examples:*\n" +
+        "• `/redeploy [bookmark-manager-web]` — Trigger zero-agent instant redeployment for target tag\n" +
+        "• `/redeploy old` — Show status of the most recent redeployment\n" +
+        "• `/redeploy list 5` — Show isolated history list of recent N redeployments",
     });
   }
 
   let dbTag = null;
   try {
     dbTag = await env.DB.prepare("SELECT * FROM target_tags WHERE LOWER(tag) = LOWER(?)").bind(tag).first();
-  } catch (err) {}
+  } catch (err) { }
 
   if (!dbTag) {
     return jsonResponse({
@@ -1833,7 +1833,7 @@ async function handleRedeploy(env, taskText, user, ctx, params) {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(slackPayload),
-        }).catch(() => {});
+        }).catch(() => { });
       }
     })()
   );
@@ -1925,9 +1925,9 @@ async function handleTest(env, taskText, user, ctx, params) {
     return jsonResponse({
       response_type: "ephemeral",
       text: "⚠️ *Tag missing or invalid syntax!*\n\n" +
-            "*Correct usage examples:*\n" +
-            "• `/test [unique-full-stack]` — Perform instant health & CORS audit on target tag\n" +
-            "• `/test` or `/test old` — Show the output of the current/most recent test audit",
+        "*Correct usage examples:*\n" +
+        "• `/test [unique-full-stack]` — Perform instant health & CORS audit on target tag\n" +
+        "• `/test` or `/test old` — Show the output of the current/most recent test audit",
     });
   }
 
@@ -1941,7 +1941,7 @@ async function handleTest(env, taskText, user, ctx, params) {
   let dbTag = null;
   try {
     dbTag = await env.DB.prepare("SELECT * FROM target_tags WHERE LOWER(tag) = LOWER(?)").bind(tag).first();
-  } catch (err) {}
+  } catch (err) { }
 
   if (!dbTag) {
     return jsonResponse({
@@ -2036,7 +2036,7 @@ async function handleTest(env, taskText, user, ctx, params) {
       };
 
       if (env.agent_state) {
-        await env.agent_state.put("last_test:state", JSON.stringify(testResult)).catch(() => {});
+        await env.agent_state.put("last_test:state", JSON.stringify(testResult)).catch(() => { });
       }
 
       const feLink = `<${liveFrontendUrl}|⚡ Vercel Frontend>`;
@@ -2082,7 +2082,7 @@ async function handleTest(env, taskText, user, ctx, params) {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(slackPayload),
-        }).catch(() => {});
+        }).catch(() => { });
       }
     })()
   );
@@ -2146,10 +2146,10 @@ async function handleBind(env, taskText, user) {
       return jsonResponse({
         response_type: "ephemeral",
         text: `❌ *Duplicate Tag Conflict:* Tag \`[${existing.tag}]\` is already bound to repository \`${existing.repo_path}\`!\n\n` +
-              `To prevent accidental overwrites of existing bindings, \`/bind\` was safely aborted.\n\n` +
-              `*How to proceed:*\n` +
-              `• Choose a different tag name: \`/bind [${tag}-v2] ...\`\n` +
-              `• Or delete the existing tag first: \`/delete ${existing.tag}\``,
+          `To prevent accidental overwrites of existing bindings, \`/bind\` was safely aborted.\n\n` +
+          `*How to proceed:*\n` +
+          `• Choose a different tag name: \`/bind [${tag}-v2] ...\`\n` +
+          `• Or delete the existing tag first: \`/delete ${existing.tag}\``,
       });
     }
   } catch (err) {
