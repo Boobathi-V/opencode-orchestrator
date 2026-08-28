@@ -55,6 +55,8 @@ jobs:
           SPAWN_CF_D1_TOKEN: ${{ secrets.SPAWN_CF_D1_TOKEN }}
           SPAWN_CF_KV_TOKEN: ${{ secrets.SPAWN_CF_KV_TOKEN }}
           SPAWN_CF_SUBDOMAIN: ${{ secrets.SPAWN_CF_SUBDOMAIN }}
+          TARGET_APP_PLATFORM: ${{ github.event.client_payload.target_app_platform || secrets.TARGET_APP_PLATFORM || 'gitlab' }}
+          TARGET_USER: ${{ secrets.TARGET_USER || 'boopathi29112006' }}
           TARGET_REPO_TOKEN: ${{ secrets.TARGET_REPO_TOKEN }}
           TARGET_USER_NAME: ${{ secrets.TARGET_USER_NAME }}
           TARGET_USER_EMAIL: ${{ secrets.TARGET_USER_EMAIL }}
@@ -75,14 +77,22 @@ jobs:
           TOKEN_TO_USE="${TARGET_REPO_TOKEN:-${GITHUB_PAT:-${GITLAB_TOKEN:-}}}"
           
           # Clone target repo dynamically from GitLab or GitHub if specified
-          if [ -n "$TARGET_REPO_PATH" ]; then
-            if [[ "$TARGET_REPO_PATH" =~ gitlab\.com ]] || ( [ "${PLATFORM:-}" = "gitlab" ] && [[ ! "$TARGET_REPO_PATH" =~ github\.com ]] ); then
-              CLEAN_PATH=$(echo "$TARGET_REPO_PATH" | sed -E 's|https?://gitlab\.com/||; s|\.git$||')
-              git clone "https://oauth2:${TOKEN_TO_USE}@gitlab.com/${CLEAN_PATH}.git" "$TARGET_DIR" || mkdir -p "$TARGET_DIR"
+          TARGET_PATH_TO_CLONE="${TARGET_REPO_PATH:-}"
+          if [ -z "$TARGET_PATH_TO_CLONE" ]; then
+            TARGET_USER_HANDLE="${TARGET_USER:-boopathi29112006}"
+            if [ "${TARGET_TAG:-default}" = "alt" ]; then
+              TARGET_PATH_TO_CLONE="${TARGET_USER_HANDLE}/opencode-outputs-2"
             else
-              CLEAN_PATH=$(echo "$TARGET_REPO_PATH" | sed -E 's|https?://github\.com/||; s|\.git$||')
-              git clone "https://x-access-token:${TOKEN_TO_USE}@github.com/${CLEAN_PATH}.git" "$TARGET_DIR" || mkdir -p "$TARGET_DIR"
+              TARGET_PATH_TO_CLONE="${TARGET_USER_HANDLE}/opencode-outputs"
             fi
+          fi
+
+          if [[ "$TARGET_PATH_TO_CLONE" =~ gitlab\.com ]] || [ "${TARGET_APP_PLATFORM:-}" = "gitlab" ] || ( [ "${PLATFORM:-}" = "gitlab" ] && [[ ! "$TARGET_PATH_TO_CLONE" =~ github\.com ]] ); then
+            CLEAN_PATH=$(echo "$TARGET_PATH_TO_CLONE" | sed -E 's|https?://gitlab\.com/||; s|\.git$||')
+            git clone "https://oauth2:${TOKEN_TO_USE}@gitlab.com/${CLEAN_PATH}.git" "$TARGET_DIR" || mkdir -p "$TARGET_DIR"
+          else
+            CLEAN_PATH=$(echo "$TARGET_PATH_TO_CLONE" | sed -E 's|https?://github\.com/||; s|\.git$||')
+            git clone "https://x-access-token:${TOKEN_TO_USE}@github.com/${CLEAN_PATH}.git" "$TARGET_DIR" || mkdir -p "$TARGET_DIR"
           fi
           
           export TARGET_DIR

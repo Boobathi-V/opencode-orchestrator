@@ -202,20 +202,33 @@ fi
 GL_TOKEN_TO_USE="${TARGET_REPO_TOKEN:-${GITLAB_TOKEN:-}}"
 
 IS_GITLAB_TARGET=false
-if [[ "${TARGET_REPO_PATH:-}" =~ gitlab\.com ]] || [ "${PLATFORM:-}" = "gitlab" ]; then
+if [[ "${TARGET_REPO_PATH:-}" =~ gitlab\.com ]] || [ "${TARGET_APP_PLATFORM:-}" = "gitlab" ] || ( [ "${PLATFORM:-}" = "gitlab" ] && [[ ! "${TARGET_REPO_PATH:-}" =~ github\.com ]] ); then
   IS_GITLAB_TARGET=true
 fi
 
 DEFAULT_BRANCH="${TARGET_DEFAULT_BRANCH:-$(git symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | sed 's@^refs/remotes/origin/@@' || echo "main")}"
 
+TARGET_PATH_RESOLVED="${TARGET_REPO_PATH:-}"
+if [ -z "$TARGET_PATH_RESOLVED" ]; then
+  TARGET_USER_HANDLE="${TARGET_USER:-boopathi29112006}"
+  if [ "${TARGET_TAG:-default}" = "alt" ]; then
+    TARGET_PATH_RESOLVED="${TARGET_USER_HANDLE}/opencode-outputs-2"
+  else
+    TARGET_PATH_RESOLVED="${TARGET_USER_HANDLE}/opencode-outputs"
+  fi
+fi
+
 if ! git remote get-url origin >/dev/null 2>&1; then
   log "Setting up origin remote..."
-  if [ -n "$TARGET_REPO_PATH" ]; then
+  if [ -n "$TARGET_PATH_RESOLVED" ]; then
     if [ "$IS_GITLAB_TARGET" = true ]; then
-      CLEAN_PATH=$(echo "$TARGET_REPO_PATH" | sed -E 's|https?://gitlab\.com/||; s|\.git$||')
+      CLEAN_PATH=$(echo "$TARGET_PATH_RESOLVED" | sed -E 's|https?://gitlab\.com/||; s|\.git$||')
       REMOTE_URL="https://oauth2:${GL_TOKEN_TO_USE}@gitlab.com/${CLEAN_PATH}.git"
+      REPO_NAME=$(echo "$CLEAN_PATH" | awk -F/ '{print $2}')
+      log "Attempting to auto-create GitLab project $REPO_NAME if needed..."
+      curl -sf -X POST -H "PRIVATE-TOKEN: ${GL_TOKEN_TO_USE}" -H "Content-Type: application/json" https://gitlab.com/api/v4/projects -d "{\"name\":\"$REPO_NAME\", \"visibility\":\"private\"}" > /dev/null || true
     else
-      CLEAN_PATH=$(echo "$TARGET_REPO_PATH" | sed -E 's|https?://github\.com/||; s|\.git$||')
+      CLEAN_PATH=$(echo "$TARGET_PATH_RESOLVED" | sed -E 's|https?://github\.com/||; s|\.git$||')
       REMOTE_URL="https://x-access-token:${PAT_TO_USE}@github.com/${CLEAN_PATH}.git"
       REPO_NAME=$(echo "$CLEAN_PATH" | awk -F/ '{print $2}')
       log "Attempting to auto-create GitHub repository $REPO_NAME..."

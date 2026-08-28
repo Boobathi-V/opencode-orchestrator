@@ -387,6 +387,9 @@ async function dispatchToGitHub(env, { task, user, responseUrl, channelId, tag, 
 
   const url = `https://api.github.com/repos/${repoName}/dispatches`;
 
+  const targetAppPlatform = (env.TARGET_APP_PLATFORM || (platform === "gitlab" ? "gitlab" : "github")).toLowerCase();
+  const targetUser = env.TARGET_USER || "boopathi29112006";
+
   const res = await fetch(url, {
     method: "POST",
     headers: {
@@ -403,6 +406,8 @@ async function dispatchToGitHub(env, { task, user, responseUrl, channelId, tag, 
         target_tag: tag,
         target_repo_path: repoPath || "",
         target_push_mode: pushMode || "direct",
+        target_app_platform: targetAppPlatform,
+        target_user: targetUser,
         slack_response_url: responseUrl || "",
         slack_channel_id: channelId || "",
         platform: platform || "github",
