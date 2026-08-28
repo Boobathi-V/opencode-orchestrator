@@ -1539,6 +1539,41 @@ async function handleNotify(env, payload) {
       }
     }
 
+    const summaryText = `🤖 *[${tag}] OpenCode Task Completed* (${runPlatform})\n*Task:* _"${task}"_\n*Requested by:* @${user}\n*Outcome:* ${runOutcome}\n*Validation:* \`${runValidation}\`\n*Duration:* \`${runDuration}\``;
+
+    const formattedBlocks = blocks || [
+      {
+        type: "header",
+        text: { type: "plain_text", text: `🤖 OpenCode Task ${runOutcome.includes("Failed") ? "Failed" : "Completed"}: [${tag}]`, emoji: true }
+      },
+      { type: "divider" },
+      {
+        type: "section",
+        text: { type: "mrkdwn", text: `*Task:* _"${task}"_` }
+      },
+      {
+        type: "section",
+        fields: [
+          { type: "mrkdwn", text: `*Requested by:*\n@${user}` },
+          { type: "mrkdwn", text: `*Platform:*\n\`${runPlatform}\`` },
+          { type: "mrkdwn", text: `*Outcome:*\n${runOutcome}` },
+          { type: "mrkdwn", text: `*Validation:*\n\`${runValidation}\`` },
+          { type: "mrkdwn", text: `*Duration:*\n\`${runDuration}\`` },
+          { type: "mrkdwn", text: `*Timestamp:*\n${tsIST}` }
+        ]
+      },
+      { type: "divider" }
+    ];
+
+    if (payload.pipeline_url) {
+      formattedBlocks.push({
+        type: "context",
+        elements: [
+          { type: "mrkdwn", text: `🔗 <${payload.pipeline_url}|View CI/CD Pipeline Log>` }
+        ]
+      });
+    }
+
     let delivered = false;
     if (slack_response_url && typeof slack_response_url === "string" && slack_response_url.startsWith("http")) {
       try {
@@ -1547,8 +1582,8 @@ async function handleNotify(env, payload) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             response_type: "in_channel",
-            text: text || `[${tag}] Task Completion`,
-            blocks: blocks || [],
+            text: text || summaryText,
+            blocks: formattedBlocks,
           }),
         });
         if (res.ok) delivered = true;
@@ -1563,8 +1598,8 @@ async function handleNotify(env, payload) {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            text: text || `[${tag}] Task Completion`,
-            blocks: blocks || [],
+            text: text || summaryText,
+            blocks: formattedBlocks,
           }),
         });
         if (res.ok) delivered = true;
