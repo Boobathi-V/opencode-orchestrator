@@ -300,35 +300,40 @@ if [ "$CHANGES_EXIST" = true ]; then
 fi
 kv_update_stage "push" "✅ $(_stage_elapsed $T_PUSH)"
 
-if [ "$PUSH_SUCCESS" = true ] && [ -n "${VERCEL_TOKEN:-}" ] && [ -n "${TARGET_REPO_PATH:-}" ]; then
-  log "Triggering Vercel deployment & project auto-creation..."
-  PROJECT_SLUG=$(echo "$TARGET_REPO_PATH" | awk -F/ '{print $2}')
+VERCEL_TARGET_REPO="${TARGET_REPO_PATH:-${TARGET_PATH_RESOLVED:-}}"
+if [ "$PUSH_SUCCESS" = true ] && [ -n "${VERCEL_TOKEN:-}" ] && [ -n "$VERCEL_TARGET_REPO" ]; then
+  log "Triggering Vercel deployment & project auto-creation for $VERCEL_TARGET_REPO..."
+  PROJECT_SLUG=$(echo "$VERCEL_TARGET_REPO" | sed -E 's|https?://[^/]+/||; s|\.git$||' | awk -F/ '{print $2}')
+  CLEAN_REPO_ID=$(echo "$VERCEL_TARGET_REPO" | sed -E 's|https?://[^/]+/||; s|\.git$||')
   GIT_TYPE="github"
   if [ "$IS_GITLAB_TARGET" = true ]; then
     GIT_TYPE="gitlab"
   fi
+
   if [ -d "frontend" ]; then
     log "Detected frontend directory, configuring Vercel rootDirectory..."
     VERCEL_JSON=$(jq -n \
       --arg name "$PROJECT_SLUG" \
       --arg type "$GIT_TYPE" \
-      --arg repo "$TARGET_REPO_PATH" \
+      --arg repo "$CLEAN_REPO_ID" \
       --arg ref "$DEFAULT_BRANCH" \
-      '{name: $name, projectSettings: {rootDirectory: "frontend"}, gitSource: {type: $type, repo: $repo, ref: $ref}}')
+      '{name: $name, projectSettings: {rootDirectory: "frontend", framework: "vite"}, gitSource: {type: $type, repo: $repo, ref: $ref}}')
   else
     VERCEL_JSON=$(jq -n \
       --arg name "$PROJECT_SLUG" \
       --arg type "$GIT_TYPE" \
-      --arg repo "$TARGET_REPO_PATH" \
+      --arg repo "$CLEAN_REPO_ID" \
       --arg ref "$DEFAULT_BRANCH" \
       '{name: $name, gitSource: {type: $type, repo: $repo, ref: $ref}}')
   fi
     
-  curl -sf -X POST \
+  VERCEL_RESP=$(curl -s -w "\nHTTP_CODE:%{http_code}" -X POST \
     "https://api.vercel.com/v13/deployments" \
     -H "Authorization: Bearer ${VERCEL_TOKEN}" \
     -H "Content-Type: application/json" \
-    -d "$VERCEL_JSON" > /dev/null || true
+    -d "$VERCEL_JSON" || true)
+  
+  log "Vercel API Response: $(echo "$VERCEL_RESP" | head -n 3)"
 fi
 
 JOB_END=$(date +%s)
