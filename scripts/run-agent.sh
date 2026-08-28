@@ -99,7 +99,7 @@ T_STAGE=$(date +%s)
 kv_update_stage "install_opencode" "🔄 running..."
 if ! command -v opencode &> /dev/null; then
   echo "Installing OpenCode CLI..."
-  curl -fsSL https://opencode.ai/install.sh | bash
+  (curl -fsSL https://opencode.ai/install | bash) || npm install -g opencode-ai || true
   export PATH="$HOME/.opencode/bin:$PATH"
 fi
 kv_update_stage "install_opencode" "✅ $(_stage_elapsed $T_STAGE)"
