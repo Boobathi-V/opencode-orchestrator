@@ -1089,11 +1089,52 @@ function buildCompletedStatusPayload(data, env = {}) {
 }
 
 async function handleDelete(env, taskText, user, ctx) {
-  const tag = (taskText || "").trim().toLowerCase();
+  let tag = (taskText || "").trim().toLowerCase();
+  tag = tag.replace(/^\[+|\]+$/g, "").trim();
+
+  if (tag === "old") {
+    if (!env.agent_state) {
+      return jsonResponse({
+        response_type: "ephemeral",
+        text: "⚠️ *KV state not configured.*",
+      });
+    }
+    const lastDeleted = await env.agent_state.get("last_deleted:history", { type: "json" });
+    if (!lastDeleted) {
+      return jsonResponse({
+        response_type: "ephemeral",
+        text: "ℹ️ No recent teardown history found.",
+      });
+    }
+    return jsonResponse({
+      response_type: "in_channel",
+      blocks: [
+        {
+          type: "header",
+          text: { type: "plain_text", text: `🗑️ Last Teardown Summary: [${lastDeleted.tag}]`, emoji: true }
+        },
+        { type: "divider" },
+        {
+          type: "section",
+          fields: [
+            { type: "mrkdwn", text: `*Target Tag:*\n\`[${lastDeleted.tag}]\`` },
+            { type: "mrkdwn", text: `*Repository:*\n\`${lastDeleted.repo_path}\`` },
+            { type: "mrkdwn", text: `*Requested by:*\n@${lastDeleted.requested_by}` },
+            { type: "mrkdwn", text: `*Repo Status:*\n${lastDeleted.repo_status || "N/A"}` },
+            { type: "mrkdwn", text: `*Vercel Status:*\n${lastDeleted.vercel_status || "N/A"}` },
+            { type: "mrkdwn", text: `*Worker Status:*\n${lastDeleted.worker_status || "N/A"}` },
+            { type: "mrkdwn", text: `*Deleted At:*\n${formatTo12HourIST(lastDeleted.deleted_at)}` },
+          ]
+        },
+        { type: "divider" }
+      ]
+    });
+  }
+
   if (!tag) {
     return jsonResponse({
       response_type: "ephemeral",
-      text: "⚠️ *Tag missing!* Usage: `/delete [tag]`\nExample: `/delete bookmark-manager`",
+      text: "⚠️ *Tag missing!* Usage: `/delete [tag]`\nExample: `/delete [bookmark-manager]`",
     });
   }
 
@@ -1120,7 +1161,7 @@ async function handleDelete(env, taskText, user, ctx) {
   if (!dbTag) {
     return jsonResponse({
       response_type: "ephemeral",
-      text: `⚠️ *Tag not found:* \`[${tag}]\` does not exist in D1 Tag Registry.`,
+      text: `⚠️ *Tag not found:* \`[${tag}]\` does not exist in D1 Tag Registry. Use \`/tags\` to view registered tags.`,
     });
   }
 
