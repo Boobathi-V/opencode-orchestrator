@@ -480,6 +480,32 @@ async function dispatchToGitLab(env, { task, user, responseUrl, channelId, tag, 
   throw new Error(`GitLab API Pipeline Trigger ${resPipe.status}: ${errText}`);
 }
 
+function isStaleRunningEntry(entry) {
+  if (!entry || !entry.started_at) return false;
+  const startedTime = new Date(entry.started_at).getTime();
+  const now = Date.now();
+  // 6 hours stale threshold
+  return (now - startedTime) > 6 * 3600 * 1000;
+}
+
+async function reapStaleEntry(env, tag, entry) {
+  if (env.agent_state) {
+    await Promise.all([
+      env.agent_state.delete(`running:${tag}`).catch(() => {}),
+      env.agent_state.delete(`lock:${tag}`).catch(() => {}),
+    ]);
+  }
+  return {
+    tag,
+    platform: entry.platform || "unknown",
+    task: entry.task || "",
+    requested_by: entry.requested_by || "unknown",
+    outcome: "Timed out / Stale entry cleaned up",
+    duration: "N/A",
+    finished_at: new Date().toISOString(),
+  };
+}
+
 async function handleStatus(env, text, ctx) {
   try {
     if (!env.agent_state) {
